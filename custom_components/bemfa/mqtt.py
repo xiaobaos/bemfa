@@ -38,7 +38,11 @@ class BemfaMqtt:
         self._hass = hass
 
         # Init MQTT connection
-        self._mqttc = mqtt.Client(uid, mqtt.MQTTv311)
+        self._mqttc = mqtt.Client(
+            callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+            client_id=uid,
+            protocol=mqtt.MQTTv311,
+        )
 
         self._topic_to_sync: dict[str, Sync] = {}
 

@@ -7,14 +7,13 @@ import voluptuous as vol
 from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN, SensorDeviceClass
 from homeassistant.const import ATTR_DEVICE_CLASS
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry
+from homeassistant.helpers import area_registry, device_registry, entity_registry
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
 )
-from homeassistant.helpers.template import area_entities
 from .utils import has_key
 from .const import (
     OPTIONS_CO2,
@@ -57,7 +56,19 @@ class Sensor(Sync):
         co2_sensors: dict[str, str] = {}
 
         # filter entities in our area
-        a_entities = area_entities(self._hass, self._entity_id.split(".")[1])
+        area_id = self._entity_id.split(".")[1]
+        entities = entity_registry.async_get(self._hass)
+        devices = device_registry.async_get(self._hass)
+        a_entities = {
+            entity.entity_id
+            for entity in entity_registry.async_entries_for_area(entities, area_id)
+        }
+        a_entities.update(
+            entity.entity_id
+            for device in device_registry.async_entries_for_area(devices, area_id)
+            for entity in entity_registry.async_entries_for_device(entities, device.id)
+            if entity.area_id is None
+        )
 
         for state in self._hass.states.async_all(SENSOR_DOMAIN):
             if state.entity_id not in a_entities:

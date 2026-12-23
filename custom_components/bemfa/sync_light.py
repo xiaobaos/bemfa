@@ -6,9 +6,6 @@ from typing import Any
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_BRIGHTNESS_PCT,
-    ATTR_COLOR_TEMP,
-    ATTR_MAX_MIREDS,
-    ATTR_MIN_MIREDS,
     ATTR_RGB_COLOR,
     ATTR_SUPPORTED_COLOR_MODES,
     DOMAIN,
@@ -19,6 +16,42 @@ from homeassistant.util.read_only_dict import ReadOnlyDict
 from .const import MSG_OFF, MSG_ON, TopicSuffix
 from .utils import has_key
 from .sync import SYNC_TYPES, ControllableSync
+
+
+def _color_value(attributes: Mapping[str, Any]) -> int | str:
+    """Return Kelvin or RGB, including states from older HA releases."""
+    if attributes.get("color_temp_kelvin"):
+        return attributes["color_temp_kelvin"]
+    if attributes.get("color_temp"):
+        return 1000000 // attributes["color_temp"]
+    if has_key(attributes, ATTR_RGB_COLOR):
+        red, green, blue = attributes[ATTR_RGB_COLOR]
+        return red * 256 * 256 + green * 256 + blue
+    return ""
+
+
+def _color_temperature_data(
+    kelvin: int, attributes: Mapping[str, Any]
+) -> dict[str, int]:
+    """Clamp temperature and use the unit supported by the light."""
+    if attributes.get("min_color_temp_kelvin") and attributes.get(
+        "max_color_temp_kelvin"
+    ):
+        return {
+            "color_temp_kelvin": min(
+                max(kelvin, attributes["min_color_temp_kelvin"]),
+                attributes["max_color_temp_kelvin"],
+            )
+        }
+    # Mired attributes are only present on older Home Assistant releases.
+    if attributes.get("min_mireds") and attributes.get("max_mireds"):
+        return {
+            "color_temp": min(
+                max(1000000 // max(1, kelvin), attributes["min_mireds"]),
+                attributes["max_mireds"],
+            )
+        }
+    return {"color_temp_kelvin": max(1, kelvin)}
 
 
 @SYNC_TYPES.register("light")
@@ -45,13 +78,7 @@ class Light(ControllableSync):
             lambda state, attributes: round(attributes[ATTR_BRIGHTNESS] / 2.55)
             if has_key(attributes, ATTR_BRIGHTNESS)
             else "",
-            lambda state, attributes: 1000000 // attributes[ATTR_COLOR_TEMP]
-            if has_key(attributes, ATTR_COLOR_TEMP)
-            else attributes[ATTR_RGB_COLOR][0] * 256 * 256
-            + attributes[ATTR_RGB_COLOR][1] * 256
-            + attributes[ATTR_RGB_COLOR][2]
-            if has_key(attributes, ATTR_RGB_COLOR)
-            else "",
+            lambda state, attributes: _color_value(attributes),
         ]
 
     def _msg_resolvers(
@@ -75,10 +102,7 @@ class Light(ControllableSync):
                     SERVICE_TURN_ON if msg[0] == MSG_ON else SERVICE_TURN_OFF,
                     {
                         ATTR_BRIGHTNESS_PCT: msg[1],
-                        ATTR_COLOR_TEMP: min(
-                            max(1000000 // msg[2], attributes[ATTR_MIN_MIREDS]),
-                            attributes[ATTR_MAX_MIREDS],
-                        ),
+                        **_color_temperature_data(msg[2], attributes),
                     }
                     if len(msg) > 2
                     and has_key(attributes, ATTR_SUPPORTED_COLOR_MODES)
